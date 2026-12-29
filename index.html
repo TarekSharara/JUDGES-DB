@@ -144,8 +144,8 @@ footer{font-size:12.5px;color:var(--soft);padding-bottom:30px}
  body{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
  .mob{display:inline-flex}
  html{background:var(--band)}body{min-height:100dvh}
- body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--band);z-index:12}
- header{padding-top:env(safe-area-inset-top)}.dcard{padding-top:calc(20px + env(safe-area-inset-top))}
+ .drawer{background:var(--band)}.dbody{background:var(--bg)}
+ header{position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}.dcard{padding-top:calc(20px + env(safe-area-inset-top))}
  .hd{padding-block:12px;gap:10px;flex-wrap:wrap}
  .hd h1{font-size:22px;flex:1 1 calc(100% - 190px)}.hd h1 small{display:none}
  .hd .acts{display:contents}
