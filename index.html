@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; form-action 'none'">
 <meta name="theme-color" content="#0b1f4b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -132,6 +132,8 @@ footer{font-size:12.5px;color:var(--soft);padding-bottom:30px}
 }
 
 .mob{display:none}
+#syncBtn{margin-top:12px;border-radius:99px;font-size:13px;color:var(--soft);background:var(--panel)}#syncBtn[data-s=bad]{color:var(--red);border-color:var(--red)}#syncBtn[data-s=wait]{color:var(--amber)}
+.modal{max-height:92vh;overflow:auto}
 .welcome{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:20px;margin:18px 0}
 .welcome h2{margin:0 0 8px;font-size:20px}.welcome p{margin:0 0 14px;font-size:15px}
 .nodata .stats.wrap,.nodata .stats,.nodata .bar,.nodata .nats,.nodata .scroll{display:none}
@@ -195,8 +197,9 @@ footer{font-size:12.5px;color:var(--soft);padding-bottom:30px}
 </div></header>
 <div class="stats wrap" id="stats" style="padding:0"></div>
 <main class="wrap">
+ <button type="button" id="syncBtn"></button>
  <section class="welcome" id="welcome" hidden><h2>No judges on this device yet</h2>
-  <p>On your computer, open the Judges Database and press <b>Full backup</b>. Send that file to this phone, then load it here. The data stays on this device only.</p>
+  <p>On your computer, open the Judges Database and press <b>Full backup</b>. Send that file to this phone, then load it here. If you already set up sync on another device, press <b>Sync is off · set up</b> instead.</p>
   <label class="btn" for="resFile" style="background:#c8102e;border-color:#c8102e;color:#fff;font-weight:600;font-size:16px;min-height:48px;margin:0">Load backup file</label></section>
  <div class="bar">
   <input type="search" id="q" placeholder="Search name, license, email, club, experience…" autocomplete="off">
@@ -248,12 +251,12 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=id=>document.getElementById(id);
 const NOW=new Date().getFullYear();
 let CUST=[];try{CUST=JSON.parse(localStorage.getItem(KEY+'.cols')||'[]')}catch(e){}
-function saveCols(){try{localStorage.setItem(KEY+'.cols',JSON.stringify(CUST))}catch(e){}}
+function saveCols(){if(!quiet)setTimeout(()=>queueSync(),0);try{localStorage.setItem(KEY+'.cols',JSON.stringify(CUST))}catch(e){}}
 const IMG=new Map();let idb=null;
 function idbOpen(){return new Promise(res=>{try{const q=indexedDB.open('judgesdb',1);q.onupgradeneeded=()=>q.result.createObjectStore('img');q.onsuccess=()=>{idb=q.result;res()};q.onerror=()=>res()}catch(e){res()}})}
 function idbAll(){return new Promise(res=>{if(!idb)return res();const t=idb.transaction('img').objectStore('img');const rq=t.openCursor();rq.onsuccess=()=>{const c=rq.result;if(c){IMG.set(c.key,c.value);c.continue()}else res()};rq.onerror=()=>res()})}
-function imgPut(k,v){if(v)IMG.set(k,v);else IMG.delete(k);if(!idb){toast('Photos cannot be saved in this browser.');return}try{const st=idb.transaction('img','readwrite').objectStore('img');v?st.put(v,k):st.delete(k)}catch(e){}}
-function imgClearAll(){IMG.clear();if(idb)try{idb.transaction('img','readwrite').objectStore('img').clear()}catch(e){}}
+function imgPut(k,v,fromSync){if(!fromSync&&!k.startsWith('__'))markImg(k);if(v)IMG.set(k,v);else IMG.delete(k);if(!idb){toast('Photos cannot be saved in this browser.');return}try{const st=idb.transaction('img','readwrite').objectStore('img');v?st.put(v,k):st.delete(k)}catch(e){}}
+function imgClearAll(){[...IMG.keys()].forEach(k=>markImg(k));IMG.clear();if(idb)try{idb.transaction('img','readwrite').objectStore('img').clear()}catch(e){}}
 const SLOTS=[['photo','Judge photo',400],['front','Card front',1000],['back','Card back',1000]];
 function shrink(file,max){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const sc=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82))};im.onerror=()=>rej();im.src=fr.result};fr.onerror=()=>rej();fr.readAsDataURL(file)})}
 function seedPhotos(){
@@ -287,7 +290,7 @@ async function giveFile(name,content,type,msg){
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000);toast(msg);
 }
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
-let data=[],sortK='nat',sortDir=1,statF='';
+let quiet=false;let data=[],sortK='nat',sortDir=1,statF='';
 function uid(){return 'j'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function load(){
  let s=null;try{s=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
@@ -295,7 +298,7 @@ function load(){
  if(cleanOld(data))save();
 }
 let saveOk=true;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(data));saveOk=true}catch(e){saveOk=false;toast('Could not save in this browser. Use Export to Excel to keep your changes.')}foot()}
+function save(){if(!quiet)queueSync();try{localStorage.setItem(KEY,JSON.stringify(data));saveOk=true}catch(e){saveOk=false;toast('Could not save in this browser. Use Export to Excel to keep your changes.')}foot()}
 const grade=r=>/^[AB]\s?\d/.test(r.lic||'')?r.lic[0]:'';
 function status(r){if(r.statusOv)return r.statusOv==='None'?'':r.statusOv;const y=parseInt(r.year);if(!y)return r.cat==='NTO'?'':'Unknown';if(y<NOW)return 'Expired';if(y===NOW)return 'Expiring';return 'Valid'}
 function missing(r){
@@ -343,7 +346,7 @@ function render(){
   <td class="hide-s">${esc(r.ev||'')}</td>
   <td class="hide-s">${m.length?`<span class="flag" title="${esc(m.join(', '))}">⚠ ${m.length} missing</span>`:''}</td><td style="text-align:right"><button type="button" class="editb" data-edit="${esc(r.id)}">✎ Edit</button></td></tr>`}).join(''):`<tr><td colspan="9" class="empty">No one matches these filters.</td></tr>`;
 }
-function foot(){$('foot').textContent=`Saved on this device only${saveOk?'':' (saving failed)'}. Use Full backup to keep everything including photos (Restore backup brings it back, also on another device). Excel export holds the data without photos. Status is worked out from today's date (${NOW}).`}
+function foot(){$('foot').textContent=`${cfg?'Saved on this device and synced with '+cfg.repo:'Saved on this device only'}${saveOk?'':' (saving failed)'}. Use Full backup to keep everything including photos (Restore backup brings it back, also on another device). Excel export holds the data without photos. Status is worked out from today's date (${NOW}).`}
 function fillSelects(){
  const nats=[...new Set(data.map(r=>r.nat).filter(Boolean))].sort();const cur=$('fNat').value;
  $('fNat').innerHTML='<option value="">All nations</option>'+nats.map(n=>`<option ${n===cur?'selected':''}>${esc(n)}</option>`).join('');
@@ -436,11 +439,11 @@ function open(id){
   DISC.forEach(d=>{o[d[0]]=$('f_'+d[0]).value||null});
   o.x={};document.querySelectorAll('#custg input[data-c]').forEach(i=>{if(i.value.trim())o.x[i.dataset.c]=i.value.trim()});
   if(!o.name){toast('Please enter a name.');return}
-  if(isNew)data.push(o);else data[data.indexOf(r)]=o;
+  if(isNew)data.push(o);else{const i=data.findIndex(x=>x.id===r.id);i<0?data.push(o):data[i]=o}
   for(const k in pend)imgPut(o.id+':'+k,pend[k]);
   save();fillSelects();render();view(o.id);toast(isNew?'Judge added.':'Changes saved.');
  };
- if(!isNew)$('del').onclick=()=>{$('dfoot').innerHTML=`<div class="confirm">Delete ${esc(r.name)} for good? <span class="sp" style="flex:1"></span><button type="button" class="danger" id="yes">Yes, delete</button><button type="button" id="no">Keep</button></div>`;
+ if(!isNew)$('del').onclick=()=>{$('dfoot').innerHTML=`<div class="confirm">Delete ${esc(r.name)} for good${cfg?', on all synced devices':''}? <span class="sp" style="flex:1"></span><button type="button" class="danger" id="yes">Yes, delete</button><button type="button" id="no">Keep</button></div>`;
   $('no').onclick=()=>open(r.id);$('yes').onclick=()=>{data=data.filter(x=>x.id!==r.id);SLOTS.forEach(([k])=>imgPut(r.id+':'+k,null));save();fillSelects();render();close();toast('Deleted.')}};
 }
 function exportX(){
@@ -457,16 +460,152 @@ function importX(file){
   const map={};COLS.forEach(([k,h])=>map[h.toLowerCase()]=k);
   const newCust=[];const recs=rows.map(row=>{const o={id:uid(),x:{}};let stIn=null,miIn=null;for(const h in row){const hn=String(h).trim();const k=map[hn.toLowerCase()];if(DROPH.includes(hn.toLowerCase()))continue;if(!k){if(hn&&hn!=='#'&&!hn.startsWith('__EMPTY')&&row[h]!=null&&row[h]!==''){if(!newCust.includes(hn))newCust.push(hn);o.x[hn]=String(row[h]).trim()}continue}if(k==='status'){stIn=row[h];continue}if(k==='missing'){miIn=row[h];continue}let v=row[h];if(v instanceof Date)v=v.toISOString().slice(0,10);if(typeof v==='string'){v=v.trim();if(v.startsWith('='))v=null}o[k]=v===''?null:v}if(o.year!=null)o.year=parseInt(o.year)||null;if(stIn&&String(stIn).trim()!==status(o))o.statusOv=String(stIn).trim();const ma=missing(o).join(', ');const mi=String(miIn??'').trim();if(mi!==ma)o.missingOv=mi||'none';return o}).filter(o=>o.name);
   if(!recs.length){toast('No judges found. The sheet needs a "Name" column.');return}
-  $('layer').innerHTML=`<div class="shade" id="shade"></div><div class="modal" role="dialog"><h2>Import ${recs.length} people?</h2><p>This replaces the ${data.length} records in this browser with the ones in “${esc(file.name)}”. Export first if you want a backup.</p><div class="acts"><button type="button" id="no">Cancel</button><button type="button" class="primary" id="yes">Replace data</button></div></div>`;
-  $('shade').onclick=close;$('no').onclick=close;$('yes').onclick=()=>{const old=data;recs.forEach(n=>{const m=old.find(o=>n.lic&&o.lic===n.lic&&/\d/.test(n.lic))||old.find(o=>o.name===n.name);if(m)SLOTS.forEach(([k])=>{const v=IMG.get(m.id+':'+k);if(v)IMG.set('__tmp'+n.id+':'+k,v)})});old.forEach(o=>SLOTS.forEach(([k])=>imgPut(o.id+':'+k,null)));[...IMG.keys()].filter(k=>k.startsWith('__tmp')).forEach(k=>{const v=IMG.get(k);IMG.delete(k);imgPut(k.slice(5),v)});cleanOld(recs);data=recs;newCust.forEach(c=>{if(!CUST.includes(c))CUST.push(c)});saveCols();save();fillSelects();render();close();toast(`Imported ${recs.length} people.`)};
+  $('layer').innerHTML=`<div class="shade" id="shade"></div><div class="modal" role="dialog"><h2>Import ${recs.length} people?</h2><p>This replaces the ${data.length} records in this browser with the ones in “${esc(file.name)}”. ${cfg?'Your other synced devices will change too. ':''}Export first if you want a backup.</p><div class="acts"><button type="button" id="no">Cancel</button><button type="button" class="primary" id="yes">Replace data</button></div></div>`;
+  $('shade').onclick=close;$('no').onclick=close;$('yes').onclick=()=>{const old=data,used=new Set();recs.forEach(n=>{const m=old.find(o=>n.lic&&o.lic===n.lic&&/\d/.test(n.lic))||old.find(o=>o.name===n.name);if(m)SLOTS.forEach(([k])=>{const v=IMG.get(m.id+':'+k);if(v)IMG.set('__tmp'+(used.has(m.id)?n.id:m.id)+':'+k,v)});if(m&&!used.has(m.id)){n.id=m.id;used.add(m.id)}});old.forEach(o=>SLOTS.forEach(([k])=>imgPut(o.id+':'+k,null)));[...IMG.keys()].filter(k=>k.startsWith('__tmp')).forEach(k=>{const v=IMG.get(k);IMG.delete(k);imgPut(k.slice(5),v)});cleanOld(recs);data=recs;newCust.forEach(c=>{if(!CUST.includes(c))CUST.push(c)});saveCols();save();fillSelects();render();close();toast(`Imported ${recs.length} people.`)};
  };fr.readAsArrayBuffer(file);
 }
 function backup(){const images={};IMG.forEach((v,k)=>{if(!k.startsWith('__'))images[k]=v});giveFile(`Judges_Backup_${today()}.json`,JSON.stringify({app:'judgesdb',version:1,saved:new Date().toISOString(),cols:CUST,data,images}),'application/json','Backup ready, with '+Object.keys(images).length+' photos.')}
 function restore(file){const fr=new FileReader();fr.onload=()=>{let b;try{b=JSON.parse(fr.result);if(b.app!=='judgesdb'||!Array.isArray(b.data))throw 0}catch(e){toast('That is not a Judges Database backup file.');return}
- $('layer').innerHTML=`<div class="shade" id="shade"></div><div class="modal" role="dialog"><h2>Restore this backup?</h2><p>It holds ${b.data.length} people and ${Object.keys(b.images||{}).length} photos${b.saved?', saved '+esc(String(b.saved).slice(0,10)):''}. Everything now in this browser will be replaced.</p><div class="acts"><button type="button" id="no">Cancel</button><button type="button" class="primary" id="yes">Restore</button></div></div>`;
+ $('layer').innerHTML=`<div class="shade" id="shade"></div><div class="modal" role="dialog"><h2>Restore this backup?</h2><p>It holds ${b.data.length} people and ${Object.keys(b.images||{}).length} photos${b.saved?', saved '+esc(String(b.saved).slice(0,10)):''}. Everything now in this browser${cfg?' and on your other synced devices':''} will be replaced.</p><div class="acts"><button type="button" id="no">Cancel</button><button type="button" class="primary" id="yes">Restore</button></div></div>`;
  $('shade').onclick=close;$('no').onclick=close;$('yes').onclick=()=>{data=b.data;CUST=Array.isArray(b.cols)?b.cols:[];saveCols();cleanOld(data);imgClearAll();for(const k in (b.images||{})){const v=b.images[k];if(typeof v==='string'&&v.startsWith('data:image/'))imgPut(k,v)}try{localStorage.setItem(KEY+'.imgseed','1');localStorage.setItem(KEY+'.wc1','1')}catch(e){}save();fillSelects();render();close();toast('Backup restored.')}};fr.readAsText(file)}
+/* ---- Sync through a private GitHub repository. Three-way merge: BASE is what this device last shared. ---- */
+const SK=KEY+'.sync',BK=KEY+'.base',DK=KEY+'.imgdirty';
+const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let cfg=lsGet(SK,null),dirty=lsGet(DK,{}),busy=false,again=false,timer=0,checked=false,ready=false,seq=Date.now();
+function markImg(k){if(!cfg)return;dirty[k]=++seq;lsSet(DK,dirty);queueSync()}
+function queueSync(ms=3000){if(!cfg||!ready)return;clearTimeout(timer);timer=setTimeout(sync,ms)}
+function hash(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return (b>>>0).toString(16).padStart(8,'0')+(a>>>0).toString(16).padStart(8,'0')+s.length.toString(16)}
+const flat=r=>{const o={};for(const k of Object.keys(r).sort()){if(k==='id'||k==='x')continue;const v=r[k];if(v!=null&&v!=='')o[k]=v}for(const k of Object.keys(r.x||{}).sort())if(r.x[k]!=null&&r.x[k]!=='')o['x.'+k]=r.x[k];return o};
+const unflat=(id,f)=>{const r={id,x:{}};for(const k in f)k.startsWith('x.')?r.x[k.slice(2)]=f[k]:r[k]=f[k];return r};
+const snap=()=>({recs:Object.fromEntries(data.map(r=>[r.id,flat(r)])),cols:[...CUST]});
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const srt=o=>Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]]));
+function merge(B,L,R,remoteWins){
+ const recs={};let clash=0;
+ for(const id of new Set([...Object.keys(R.recs),...Object.keys(L.recs)])){
+  const b=B.recs[id]&&srt(B.recs[id]),l=L.recs[id]&&srt(L.recs[id]),r=R.recs[id]&&srt(R.recs[id]);
+  if(!l||!r){const v=l||r;if(b&&same(v,b))continue;recs[id]=v;continue}
+  if(same(l,r)){recs[id]=l;continue}
+  const o={},bb=b||{};
+  for(const k of new Set([...Object.keys(r),...Object.keys(l)])){
+   let v;if(l[k]===r[k])v=l[k];else if(l[k]===bb[k])v=r[k];else if(r[k]===bb[k])v=l[k];else{clash++;v=remoteWins?r[k]:l[k]}
+   if(v!=null)o[k]=v}
+  recs[id]=srt(o);
+ }
+ const cols=[...new Set([...R.cols,...L.cols])].filter(c=>R.cols.includes(c)&&L.cols.includes(c)||!B.cols.includes(c));
+ return {recs,cols,clash};
+}
+async function gh(path,opt={}){
+ let r;try{r=await fetch('https://api.github.com/repos/'+cfg.repo+path,{method:opt.method||'GET',cache:'no-store',headers:{Authorization:'Bearer '+cfg.token,Accept:opt.raw?'application/vnd.github.raw+json':'application/vnd.github+json',...(opt.body?{'Content-Type':'application/json'}:{})},body:opt.body?JSON.stringify(opt.body):undefined})}catch(e){throw {off:true,msg:'Offline. Changes are kept here and sent later.'}}
+ if(r.ok)return opt.raw?r.text():r.json();
+ const limited=r.status===429||(r.status===403&&(r.headers.get('retry-after')||r.headers.get('x-ratelimit-remaining')==='0'));
+ throw {status:r.status,msg:limited?'GitHub asked to wait. It will try again.':r.status===401?'The key is wrong or has expired. Enter a new one.':r.status===403?'The key needs Contents: Read and write.':r.status===404?'Repository not found, or the key has no access to it.':'GitHub error '+r.status+'.'};
+}
+async function head(){
+ if(!checked){const i=await gh('');if(!i.private)throw {msg:'This repository is public. Make it private first; nothing was sent.'};cfg.branch=i.default_branch||'main';checked=true}
+ try{return (await gh('/git/ref/heads/'+cfg.branch)).object.sha}catch(e){
+  if(e.status!==409&&e.status!==404)throw e;
+  await gh('/contents/README.md',{method:'PUT',body:{message:'Start',content:btoa('Judges Database data. Keep this repository private.')}});
+  return (await gh('/git/ref/heads/'+cfg.branch)).object.sha}
+}
+async function readRemote(sha){
+ let t;try{t=await gh('/contents/judges.json?ref='+sha,{raw:true})}catch(e){if(e.status===404)return null;throw e}
+ let j;try{j=JSON.parse(t)}catch(e){}
+ if(!j||j.app!=='judgesdb-sync'||!j.recs||!j.imgs||!Array.isArray(j.cols))throw {msg:'The online data file cannot be read. Nothing was changed.'};
+ return j;
+}
+async function push(parent,state,imgs,oldImgs){
+ const files=[{path:'judges.json',mode:'100644',type:'blob',content:JSON.stringify({app:'judgesdb-sync',v:1,...state,imgs},null,1)}];
+ const had=new Set(Object.values(oldImgs)),want=new Set(Object.values(imgs));
+ for(const k in imgs)if(!had.has(imgs[k])){had.add(imgs[k]);files.push({path:'img/'+imgs[k]+'.txt',mode:'100644',type:'blob',content:IMG.get(k)})}
+ for(const h of new Set(Object.values(oldImgs)))if(!want.has(h))files.push({path:'img/'+h+'.txt',mode:'100644',type:'blob',sha:null});
+ let tree=(await gh('/git/commits/'+parent)).tree.sha,part=[],size=0;
+ const flush=async()=>{if(part.length){tree=(await gh('/git/trees',{method:'POST',body:{base_tree:tree,tree:part}})).sha;part=[];size=0}};
+ for(const f of files){part.push(f);size+=(f.content||'').length;if(size>1200000)await flush()}
+ await flush();
+ const c=await gh('/git/commits',{method:'POST',body:{message:'Sync',tree,parents:[parent]}});
+ await gh('/git/refs/heads/'+cfg.branch,{method:'PATCH',body:{sha:c.sha,force:false}});
+ return c.sha;
+}
+function firstJoin(R){return new Promise(res=>{
+ $('layer').innerHTML=`<div class="shade"></div><div class="modal" role="dialog"><h2>Which data should this device use?</h2><p>Online: ${Object.keys(R.recs).length} people. This device: ${data.length} people.</p><p><b>Use online copy</b> replaces what is on this device. <b>Combine</b> keeps everyone from both; where they differ, the online value stays.</p><div class="acts"><button type="button" id="jx">Cancel</button><button type="button" id="jc">Combine</button><button type="button" class="primary" id="jo">Use online copy</button></div></div>`;
+ $('jx').onclick=()=>{close();res('cancel')};$('jc').onclick=()=>{close();res('combine')};$('jo').onclick=()=>{close();res('online')}})}
+function alignIds(R){ // same license on both sides under different ids: treat as one person
+ const n=v=>String(v||'').replace(/\s/g,'').toUpperCase(),by={};for(const id in R.recs){const l=n(R.recs[id].lic);if(/\d/.test(l))by[l]=id}
+ data.forEach(r=>{const id=by[n(r.lic)];if(!id||id===r.id||R.recs[r.id]||data.some(x=>x.id===id))return;
+  SLOTS.forEach(([k])=>{const v=IMG.get(r.id+':'+k);if(v){imgPut(r.id+':'+k,null,1);imgPut(id+':'+k,v,1)}});r.id=id});
+}
+const editing=()=>!!$('frm')||!!document.querySelector('#layer .modal');
+async function sync(){
+ if(!cfg||!ready)return;if(busy){again=true;return}
+ if(editing()){queueSync(4000);return}
+ busy=true;again=false;clearTimeout(timer);say('Syncing…');
+ try{
+  for(let n=0;;n++){
+   const sha=await head();
+   let base=lsGet(BK,null);
+   if(base&&!data.length&&Object.keys(base.recs).length)base=null; // storage was cleared: load again, never delete online
+   if(base&&sha===cfg.head&&!Object.keys(dirty).length&&same(base,snap()))break;
+   const R=await readRemote(sha);let remoteWins=false;
+   if(editing()&&base){again=true;break}
+   if(!base||!R){
+    let how='combine';
+    if(R&&data.length&&Object.keys(R.recs).length){say('Waiting for your choice');how=await firstJoin(R)}
+    if(how==='cancel'){busy=false;disconnect();return}
+    dirty={};remoteWins=true;
+    if(how==='online')base=snap();
+    else{base={recs:{},cols:[]};if(R)alignIds(R);IMG.forEach((v,k)=>{if(!k.startsWith('__')&&!(R&&R.imgs[k]))dirty[k]=++seq})}
+    lsSet(DK,dirty);
+   }
+   const rem=R||{recs:{},cols:[],imgs:{}};
+   const m=merge(base,snap(),rem,remoteWins);
+   const keep=new Map(data.map(r=>[r.id,r]));
+   data=Object.keys(m.recs).map(id=>{const o=keep.get(id);return o&&same(srt(flat(o)),m.recs[id])?o:unflat(id,m.recs[id])});CUST=m.cols;
+   quiet=true;save();saveCols();quiet=false;lsSet(BK,{recs:rem.recs,cols:rem.cols});
+   if(m.clash&&!remoteWins)toast('Changed on two devices at once: this device’s version was kept.');
+   fillSelects();render();
+   const sent={...dirty},imgs={...rem.imgs};
+   for(const k in sent){const v=IMG.get(k);v?imgs[k]=hash(v):delete imgs[k]}
+   for(const k of [...IMG.keys()])if(!k.startsWith('__')&&!imgs[k]&&!dirty[k])imgPut(k,null,1);
+   const state=snap();let now=sha;
+   if(!R||!same(srt(state.recs),srt(rem.recs))||!same(state.cols,rem.cols)||!same(srt(imgs),srt(rem.imgs))){
+    try{now=await push(sha,state,imgs,rem.imgs)}catch(e){if((e.status===422||e.status===409)&&n<4)continue;throw e}
+   }
+   lsSet(BK,state);for(const k in sent)if(dirty[k]===sent[k])delete dirty[k];lsSet(DK,dirty);
+   const need=Object.keys(imgs).filter(k=>!dirty[k]&&(!IMG.get(k)||hash(IMG.get(k))!==imgs[k]));let done=0;
+   await Promise.all([...Array(6)].map(async()=>{for(let k;k=need.pop();){const v=await gh('/contents/img/'+imgs[k]+'.txt?ref='+now,{raw:true});if(v.startsWith('data:image/')&&!dirty[k])imgPut(k,v,1);if(++done%25===0){say('Loading photos… '+done);render()}}}));
+   if(done)render();
+   cfg.head=now;break;
+  }
+  cfg.at=Date.now();lsSet(SK,cfg);say();
+ }catch(e){say(e.msg||'Sync stopped: '+(e.message||e),e.off?'wait':'bad')}
+ busy=false;foot();
+ if(again||(cfg&&lsGet(BK,null)&&!same(lsGet(BK,null),snap())&&!editing()&&!$('syncBtn').dataset.s))queueSync();
+}
+function say(t,s=''){const b=$('syncBtn');b.dataset.s=s;b.textContent=!cfg?'Sync is off · set up':t||'✓ Synced '+(cfg.at?new Date(cfg.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')}
+function disconnect(){clearTimeout(timer);cfg=null;checked=false;dirty={};[SK,BK,DK].forEach(k=>lsSet(k,null));say();foot()}
+function syncBox(){
+ $('layer').innerHTML=`<div class="shade" id="shade"></div><form class="modal" role="dialog" id="syf"><h2>Sync between devices</h2>
+ <p>${cfg?esc($('syncBtn').textContent):'Your data goes to your own private GitHub repository. Do this once on each device.'}</p>
+ <div class="grid" style="grid-template-columns:minmax(0,1fr);margin-bottom:16px"><div><label for="syr">Private repository</label><input id="syr" value="${esc(cfg?cfg.repo:'TarekSharara/JUDGES-DATA')}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+ <div><label for="syt">GitHub key (token)</label><input id="syt" type="password" autocomplete="off" placeholder="${cfg?'Saved. Leave empty to keep it':'github_pat_…'}"></div></div>
+ <div class="acts">${cfg?'<button type="button" class="danger" id="syd">Turn off here</button>':''}<button type="button" id="no">Close</button><button class="primary" type="submit">${cfg?'Sync now':'Connect'}</button></div></form>`;
+ $('shade').onclick=close;$('no').onclick=close;
+ if($('syd'))$('syd').onclick=()=>{disconnect();close();toast('Sync is off on this device. The data stays here.')};
+ $('syf').onsubmit=e=>{e.preventDefault();const repo=$('syr').value.trim().replace(/^https?:\/\/github\.com\//i,'').replace(/(\.git)?\/*$/,''),tk=$('syt').value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){toast('Write the repository as name/repository.');return}
+  if(!tk&&!cfg){toast('Paste the GitHub key.');return}
+  if(busy){toast('Sync is running. Try again in a moment.');return}
+  if(!cfg||cfg.repo!==repo){lsSet(BK,null);dirty={};lsSet(DK,null);cfg={repo,token:tk||cfg.token}}else if(tk)cfg.token=tk;
+  checked=false;lsSet(SK,cfg);close();sync()};
+}
+$('syncBtn').onclick=syncBox;say();
+addEventListener('online',()=>queueSync(500));
+document.addEventListener('visibilitychange',()=>{if(cfg&&ready)document.hidden?($('syncBtn').dataset.s||!same(lsGet(BK,null),snap())||Object.keys(dirty).length)&&sync():queueSync(300)});
+setInterval(()=>{if(!document.hidden)queueSync(0)},60000);
 load();fillSelects();render();foot();
-idbOpen().then(idbAll).then(()=>{seedPhotos();applyUpdates();if(cleanOld(data))save();fillSelects();render()});
+idbOpen().then(idbAll).then(()=>{seedPhotos();applyUpdates();if(cleanOld(data))save();fillSelects();render();ready=true;queueSync(0)});
 $('bakBtn').onclick=backup;
 const tog=(b,box)=>{$(b).onclick=()=>$(b).setAttribute('aria-expanded',box.classList.toggle('open'))};
 tog('moreBtn',$('hd'));tog('fltBtn',document.querySelector('.bar'));
