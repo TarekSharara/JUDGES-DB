@@ -242,7 +242,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 {
 const KEY='judgesdb.v1';
 const DISC=[['rifle','Rifle','R'],['pistol','Pistol','P'],['shotgun','Shotgun','S'],['rt','Running Target','RT'],['tc','Target Control','TC'],['etc','Electronic Target Control','ETC']];
-const COLS=[['nat','NAT'],['name','Name'],['gen','GEN'],['lic','License'],['cat','Category'],['email','email'],['phone','Phone'],['club','Club'],['rem','Remarks'],['ev','Evaluation'],['year','Valid until (end of)'],['status','Status'],...DISC.map(d=>[d[0],d[1]]),['exp','Experience'],['files','Card file(s)'],['src','Found in'],['missing','Missing info'],['notes','Notes']];
+const COLS=[['nat','NAT'],['name','Name'],['gen','GEN'],['lic','License'],['cat','Category'],['email','email'],['phone','Phone'],['phone2','Phone 2'],['club','Club'],['rem','Remarks'],['ev','Evaluation'],['year','Valid until (end of)'],['status','Status'],...DISC.map(d=>[d[0],d[1]]),['exp','Experience'],['files','Card file(s)'],['src','Found in'],['missing','Missing info'],['notes','Notes']];
 const EVALS=['Excellant','Very Good','Good','Fair','Weak','No Data'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -265,7 +265,7 @@ function seedPhotos(){
  try{localStorage.setItem(KEY+'.imgseed','1')}catch(e){}
 }
 const ROLE='World Cup role',DROPPED=['dob','city','nto'],DROPH=['date of birth','city','nto events',ROLE.toLowerCase()];
-function cleanOld(list){let ch=false;(list||[]).forEach(r=>{DROPPED.forEach(k=>{if(k in r){delete r[k];ch=true}});if(r.x&&ROLE in r.x){delete r.x[ROLE];ch=true}});if(CUST.includes(ROLE)){CUST=CUST.filter(c=>c!==ROLE);saveCols();ch=true}return ch}
+function cleanOld(list){let ch=false;CUST.filter(c=>/^(phone|mobile) ?2$/i.test(c)).forEach(c=>{let left=false;(list||[]).forEach(r=>{const v=r.x&&r.x[c];if(!v)return;if(!r.phone2||r.phone2===v){r.phone2=v;delete r.x[c]}else left=true});if(!left||/^phone 2$/i.test(c)){CUST=CUST.filter(x=>x!==c);saveCols()}ch=true});(list||[]).forEach(r=>{DROPPED.forEach(k=>{if(k in r){delete r[k];ch=true}});if(r.x&&ROLE in r.x){delete r.x[ROLE];ch=true}});if(CUST.includes(ROLE)){CUST=CUST.filter(c=>c!==ROLE);saveCols();ch=true}return ch}
 function applyUpdates(){
  const U=JSON.parse($('useed').textContent);let a=0,c=0;
  const ns=v=>String(v||'').replace(/\s/g,'').toLowerCase();
@@ -315,7 +315,7 @@ function stats(){
 function filtered(){
  const q=$('q').value.trim().toLowerCase(),c=$('fCat').value,g=$('fGrade').value,st=$('fStatus').value,n=$('fNat').value,d=$('fDisc').value,mi=$('fMiss').value;
  return data.filter(r=>{
-  if(q&&!['name','lic','email','club','nat','notes','rem','phone','exp','files'].some(k=>String(r[k]||'').toLowerCase().includes(q))&&!Object.values(r.x||{}).some(v=>String(v).toLowerCase().includes(q)))return false;
+  if(q&&!['name','lic','email','club','nat','notes','rem','phone','phone2','exp','files'].some(k=>String(r[k]||'').toLowerCase().includes(q))&&!Object.values(r.x||{}).some(v=>String(v).toLowerCase().includes(q)))return false;
   if(c&&r.cat!==c)return false;if(g&&(g==='N'?grade(r)!=='':grade(r)!==g))return false;if(st&&status(r)!==st)return false;if(n&&r.nat!==n)return false;if(d&&r[d]!=='Yes')return false;if(mi&&!missing(r).length)return false;
   if(statF==='NTO'&&r.cat!=='NTO')return false;if(statF==='EGY'&&r.nat!=='EGY')return false;if(statF==='MISS'&&!missing(r).length)return false;
   if((statF==='A'||statF==='B')&&grade(r)!==statF)return false;if(['Valid','Expiring','Expired'].includes(statF)&&status(r)!==statF)return false;
@@ -377,7 +377,7 @@ function view(id){
  <div class="dbody">
   ${m.length?`<div class="miss">Missing: ${esc(m.join(', '))}</div>`:''}
   <h3 style="border:0;padding-top:0">Identity</h3><dl class="dl">${row('Name',r.name)}${row('License',r.lic)}${row('Category',r.cat)}${row('Nationality',r.nat)}${row('Gender',r.gen)}</dl>
-  <h3>Contact</h3><dl class="dl">${link('Email',r.email,'mailto:')}${link('Phone',r.phone,'tel:')}${row('Club',r.club)}</dl>
+  <h3>Contact</h3><dl class="dl">${link('Email',r.email,'mailto:')}${link('Phone',r.phone,'tel:')}${link('Phone 2',r.phone2,'tel:')}${row('Club',r.club)}</dl>
   <h3>License</h3><dl class="dl">${row('Valid until (end of)',r.year)}${row('Status',st)}${row('Evaluation',r.ev)}${DISC.map(d=>row(d[1],r[d[0]]||'Unknown')).join('')}</dl>
   ${(IMG.get(r.id+':front')||IMG.get(r.id+':back'))?`<h3>License card</h3><div class="cards">${['front','back'].filter(k=>IMG.get(r.id+':'+k)).map(k=>`<figure><img data-big="${k}" src="${IMG.get(r.id+':'+k)}" alt="Card ${k}"><figcaption>Card ${k} · tap to enlarge</figcaption></figure>`).join('')}</div>`:''}
   <h3>Experience</h3><dl class="dl">${row('Experience',r.exp)}</dl>
@@ -408,7 +408,7 @@ function open(id){
    ${field('gen','Gender',r.gen,'',false,['M','W'])}
   </div>
   <h3>Contact</h3>
-  <div class="grid">${field('email','Email',r.email,'text',true)}${field('phone','Phone',r.phone,'tel')}${field('club','Club',r.club)}</div>
+  <div class="grid">${field('email','Email',r.email,'text',true)}${field('phone','Phone',r.phone,'tel')}${field('phone2','Phone 2',r.phone2,'tel')}${field('club','Club',r.club)}</div>
   <h3>License</h3>
   <div class="grid">${field('year','Valid until (end of year)',r.year,'number')}${field('ev','Evaluation',r.ev,'',false,EVALS)}</div>
   <div class="grid" style="margin-top:12px">${DISC.map(d=>`<div><label for="f_${d[0]}">${d[1]}</label><select id="f_${d[0]}"><option value="">Unknown</option><option ${r[d[0]]==='Yes'?'selected':''}>Yes</option><option ${r[d[0]]==='No'?'selected':''}>No</option></select></div>`).join('')}</div>
@@ -427,9 +427,10 @@ function open(id){
  $('shade').onclick=close;$('cancel').onclick=()=>isNew?close():view(r.id);
  const pend={};SLOTS.forEach(([k,l,mx])=>{$('up_'+k).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{pend[k]=await shrink(f,mx);$('pv_'+k).innerHTML=`<img src="${pend[k]}" alt="">`}catch(err){toast('That file is not a picture this browser can read.')}e.target.value=''};$('rm_'+k).onclick=()=>{pend[k]=null;$('pv_'+k).textContent='No photo'}});$('f_nat').setAttribute('list','natl');
  $('addCol').onclick=()=>{const n=$('newCol').value.trim();if(!n)return;if(CUST.includes(n)||COLS.some(c=>c[1].toLowerCase()===n.toLowerCase())){toast('That field already exists.');return}CUST.push(n);saveCols();$('custg').insertAdjacentHTML('beforeend',custField(n,''));$('newCol').value='';toast('Field added: '+n)};
+ $('newCol').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('addCol').click()}};
  $('custg').onclick=e=>{const a=e.target.closest('.rmc');if(!a)return;e.preventDefault();const c=a.dataset.c;if(a.dataset.sure){CUST=CUST.filter(x=>x!==c);saveCols();data.forEach(d=>{if(d.x)delete d.x[c]});save();a.closest('[data-cw]').remove();toast('Field removed: '+c)}else{a.dataset.sure=1;a.textContent='click again to remove from everyone'}};
  $('frm').onsubmit=e=>{e.preventDefault();
-  const o={...r};['name','lic','cat','nat','gen','email','phone','club','ev','exp','rem','notes','files','src','statusOv','missingOv'].forEach(k=>{const v=$('f_'+k).value.trim();o[k]=v||null});
+  const o={...r};['name','lic','cat','nat','gen','email','phone','phone2','club','ev','exp','rem','notes','files','src','statusOv','missingOv'].forEach(k=>{const v=$('f_'+k).value.trim();o[k]=v||null});
   o.nat=o.nat?o.nat.toUpperCase():null;o.lic=o.lic?o.lic.toUpperCase().replace(/^([AB])\s*(\d)/,'$1 $2'):null;
   const y=parseInt($('f_year').value);o.year=y||null;
   DISC.forEach(d=>{o[d[0]]=$('f_'+d[0]).value||null});
@@ -445,7 +446,7 @@ function open(id){
 function exportX(){
  const rows=[...data].sort(cmp).map((r,i)=>{const o={'#':i+1};COLS.forEach(([k,h])=>{o[h]=k==='status'?status(r):k==='missing'?missing(r).join(', '):(k==='year'?(parseInt(r.year)||null):(r[k]??null))});CUST.forEach(c=>o[c]=(r.x||{})[c]??null);return o});
  const ws=XLSX.utils.json_to_sheet(rows,{header:['#',...COLS.map(c=>c[1]),...CUST]});
- ws['!cols']=[4,6,30,5,10,11,30,14,16,18,11,10,9,7,7,8,8,8,10,40,30,22,30,45].map(w=>({wch:w}));
+ ws['!cols']=[4,6,30,5,10,11,30,14,14,16,18,11,10,9,7,7,8,8,8,10,40,30,22,30,45].map(w=>({wch:w}));
  ws['!autofilter']={ref:ws['!ref']};ws['!freeze']={xSplit:3,ySplit:1};
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Judges');
  giveFile(`Judges_Database_${today()}.xlsx`,XLSX.write(wb,{type:'array',bookType:'xlsx'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Excel file ready.');
